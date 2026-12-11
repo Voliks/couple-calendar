@@ -468,25 +468,31 @@ def parse_event_payload(body: dict) -> dict:
             raise ApiError("Слишком длинный диапазон (максимум 366 дней)")
     if event_time and not TIME_RE.match(event_time):
         raise ApiError("Некорректное время")
-    if category in ("personal", "todo", "shop", "sex"):
-        # Для этих категорий разрешаем цвета и напоминания
-        if color not in db.TODO_COLORS:
-            # Если цвет не передан, ставим дефолтный (например, фиолетовый)
-            color = db.TODO_COLORS[6] if not color else color
-            if color not in db.TODO_COLORS:
-                raise ApiError("Некорректный цвет")
-        
+    if category == "sex":
+        # Секс-событие: без цвета, с напоминанием, всегда shared
+        color = ""
+        visibility = "shared"
         if remind_before not in ALLOWED_REMIND_BEFORE:
             raise ApiError("Недопустимое время напоминания")
         if remind_before and not event_time:
             raise ApiError("Напоминание возможно только если указано время")
-        
+    elif category in ("personal", "todo", "shop"):
+        # Для этих категорий разрешаем цвета и напоминания
+        if color not in db.TODO_COLORS:
+            color = db.TODO_COLORS[6] if not color else color
+            if color not in db.TODO_COLORS:
+                raise ApiError("Некорректный цвет")
+        if remind_before not in ALLOWED_REMIND_BEFORE:
+            raise ApiError("Недопустимое время напоминания")
+        if remind_before and not event_time:
+            raise ApiError("Напоминание возможно только если указано время")
         if category == "personal":
             if visibility not in ("shared", "private"):
                 raise ApiError("Некорректная видимость")
         else:
             visibility = "shared"
     else:
+        # rest и всё остальное
         remind_before = 0
         visibility = "shared"
         if category == "rest":
