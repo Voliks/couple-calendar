@@ -1197,14 +1197,14 @@ async def api_set_mood(request: web.Request) -> web.Response:
     mine_had = any(m["user_id"] == tg_user.id for m in before)
     
     await db.set_mood(pk, tg_user.id, date, emoji, text)
-    await db.bump_pair_rev(pk)  # <--- ДОБАВЛЕНО: сообщаем фронтенду, что данные изменились
+    await db.bump_pair_rev(pk)
 
     if (emoji or text) and not mine_had:
         part = f" {emoji}" if emoji else ""
         msg = f"💭 {tg_user.first_name} поделился(ась) настроением{part}"
         if text:
             msg += f": {text}"
-        notify(user["partner_id"], msg)
+        notify(user["partner_id"], msg, reply_markup=open_app_keyboard())
 
     return web.json_response({"status": "ok"})
 
@@ -1250,7 +1250,11 @@ async def api_post_event_comment(request: web.Request) -> web.Response:
     partner_id = event["target_user"] if tg_user.id == event["created_by"] else event["created_by"]
     if partner_id != tg_user.id:
         preview = text if text else "📷 Фото"
-        notify(partner_id, f"💬 Новый комментарий к событию «{event['title']}»:\n\n{preview}")
+        notify(
+            partner_id, 
+            f"💬 Новый комментарий к событию «{event['title']}»:\n\n{preview}",
+            reply_markup=event_deeplink_keyboard(event["id"], event["date"]),
+        )
     return web.json_response({"status": "ok", "comment": comment, "rev": rev})
 
 
@@ -1683,7 +1687,11 @@ async def api_post_challenge_message(request: web.Request) -> web.Response:
     message = await db.add_challenge_message(challenge_id, tg_user.id, text, photo_id, pk)
 
     preview = text if text else "📷 Фото"
-    notify(partner_id, f"💬 Новое сообщение по челленджу «{_short_text(challenge['text'])}»:\n\n{preview}")
+    notify(
+        partner_id, 
+        f"💬 Новое сообщение по челленджу «{_short_text(challenge['text'])}»:\n\n{preview}",
+        reply_markup=challenge_deeplink_keyboard(challenge_id),
+    )
 
     return web.json_response({"status": "ok", "message": message})
 

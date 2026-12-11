@@ -107,8 +107,7 @@ def challenge_deeplink_keyboard(challenge_id: int) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(
             text="⚔️ Открыть вызов",
             url=_deeplink_url(f"challenge_{challenge_id}"),
-        )],
-        [InlineKeyboardButton(text="📅 Открыть Календарь", web_app=WebAppInfo(url=WEBAPP_URL))],
+        )]
     ])
 
 
@@ -122,8 +121,7 @@ def event_deeplink_keyboard(event_id: int, event_date: str) -> InlineKeyboardMar
         [InlineKeyboardButton(
             text="📅 Открыть событие",
             url=_deeplink_url(payload),
-        )],
-        [InlineKeyboardButton(text="📅 Открыть Календарь", web_app=WebAppInfo(url=WEBAPP_URL))],
+        )]
     ])
 
 
@@ -140,7 +138,6 @@ def event_reply_keyboard(event_id: int, event_date: str = "") -> InlineKeyboardM
             text="📅 Открыть событие",
             url=f"https://t.me/{_bot_username}?startapp=event_{event_id}_{month}",
         )])
-    buttons.append([InlineKeyboardButton(text="📅 Открыть Календарь", web_app=WebAppInfo(url=WEBAPP_URL))])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
