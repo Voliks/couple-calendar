@@ -1879,42 +1879,31 @@ async def send_due_reminders() -> None:
     lo = (now_utc - timedelta(days=3)).strftime("%Y-%m-%d")
     hi = (now_utc + timedelta(days=3)).strftime("%Y-%m-%d")
     for c in await db.reminder_candidates(lo, hi):
+        # Напоминаем ТОЛЬКО если пользователь явно выбрал remind_before > 0
+        # и у события указано время.
+        if not c.get("remind_before"):
+            continue
+        if not c.get("time"):
+            continue
         tz = get_zone(c["tz"]) or timezone.utc
         local_now = now_utc.astimezone(tz)
-        if c["category"] in ("todo", "personal") and c["time"] and c.get("remind_before"):
-            try:
-                hh, mm = c["time"].split(":")
-                event_dt_local = datetime.fromisoformat(f"{c['date']}T{hh}:{mm}:00").replace(tzinfo=tz)
-            except Exception:
-                continue
-            remind_at = event_dt_local - timedelta(minutes=c["remind_before"])
-            if not (remind_at <= local_now < event_dt_local):
-                continue
-            if not await db.mark_reminded(c["event_id"], c["user_id"]):
-                continue
-            left = max(1, int((event_dt_local - local_now).total_seconds() // 60))
-            prefix = "📝" if c["category"] == "personal" else "📌"
-            await safe_send(
-                c["user_id"],
-                f"{prefix} Напоминание: {c['title']} в {c['time']} (через {_humanize_minutes(left)}).",
-                reply_markup=event_deeplink_keyboard(c["event_id"], c["date"]),
-            )
+        try:
+            hh, mm = c["time"].split(":")
+            event_dt_local = datetime.fromisoformat(f"{c['date']}T{hh}:{mm}:00").replace(tzinfo=tz)
+        except Exception:
             continue
-        if local_now.strftime("%Y-%m-%d") != c["date"] or local_now.hour < REMINDER_HOUR:
+        remind_at = event_dt_local - timedelta(minutes=c["remind_before"])
+        if not (remind_at <= local_now < event_dt_local):
             continue
         if not await db.mark_reminded(c["event_id"], c["user_id"]):
             continue
-        at = f" в {c['time']}" if c["time"] else ""
-        rng = fmt_range(c["date"], c.get("date_end", ""))
-        if c["category"] == "todo":
-            await safe_send(c["user_id"], f"📌 Сегодня дело{at}{title_part(c['title'])}. Откройте календарь, чтобы посмотреть.",
-                            reply_markup=event_deeplink_keyboard(c["event_id"], c["date"]))
-        elif c["category"] == "personal":
-            await safe_send(c["user_id"], f"📝 Сегодня личное дело{at}{title_part(c['title'])}. Откройте календарь, чтобы посмотреть.",
-                            reply_markup=event_deeplink_keyboard(c["event_id"], c["date"]))
-        else:
-            await safe_send(c["user_id"], f"⏰ Сегодня у вас запланировано событие{at}{title_part(c['title'])} (на {rng}). Откройте календарь, чтобы посмотреть детали.",
-                            reply_markup=event_deeplink_keyboard(c["event_id"], c["date"]))
+        left = max(1, int((event_dt_local - local_now).total_seconds() // 60))
+        prefix = "📝" if c["category"] == "personal" else ("📌" if c["category"] == "todo" else "⏰")
+        await safe_send(
+            c["user_id"],
+            f"{prefix} Напоминание: {c['title']} в {c['time']} (через {_humanize_minutes(left)}).",
+            reply_markup=event_deeplink_keyboard(c["event_id"], c["date"]),
+        )
 
 
 async def cleanup_old_reminders() -> None:
