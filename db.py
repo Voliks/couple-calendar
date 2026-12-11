@@ -1464,6 +1464,15 @@ async def get_moods(pair_key_value: str, date: str) -> list[dict]:
     return [{"user_id": r[0], "emoji": r[1] or "", "text": r[2] or "", "updated_at": r[3]} for r in rs.rows]
 
 
+async def get_moods_window(pair_key_value: str, date_from: str, date_to: str) -> list[dict]:
+    rs = await _exec(
+        "SELECT user_id, emoji, text, updated_at, date FROM moods "
+        "WHERE pair_key = ? AND date BETWEEN ? AND ? ORDER BY updated_at DESC",
+        (pair_key_value, date_from, date_to),
+    )
+    return [{"user_id": r[0], "emoji": r[1] or "", "text": r[2] or "", "updated_at": r[3], "date": r[4]} for r in rs.rows]
+
+
 async def set_mood(pair_key_value: str, user_id: int, date: str, emoji: str, text: str) -> dict:
     emoji = (emoji or "")[:8]
     text = (text or "")[:280]

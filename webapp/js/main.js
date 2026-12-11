@@ -1,4 +1,5 @@
 let sessionDead = false;
+let etagDay = "";
 
 function showSessionExpired() {
   if (sessionDead) return;
@@ -13,13 +14,15 @@ function showSessionExpired() {
 async function load(silent = false) {
   if (sessionDead) return;
   const key = monthKey();
+  const day = todayStr();
   try {
-    const r = await request("/state?month=" + key, { etag: etagKey === key ? etag : null });
+    // ETag действителен только в пределах того же месяца и того же дня (настроение «дня»)
+    const r = await request("/state?month=" + key, { etag: (etagKey === key && etagDay === day) ? etag : null });
     if (key !== monthKey()) return false;
     if (r.status === 304) return false;
     state = { ...state, ...r.data };
     if (!(state.multi_select instanceof Set)) state.multi_select = new Set();
-    etag = r.etag; etagKey = key;
+    etag = r.etag; etagKey = key; etagDay = day;
     monthCache[key] = state.events;
     render();
     return true;

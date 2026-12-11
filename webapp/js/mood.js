@@ -79,9 +79,12 @@ function renderMood() {
       moodCellHtml("Вы", moodState.mine, true) +
       moodCellHtml("Партнёр", moodState.partner, false);
   } else {
+    // Своё настроение ещё не задано: форма ввода + настроение партнёра, если оно есть
+    const partnerHas = !!(moodState.partner && (moodState.partner.emoji || moodState.partner.text));
     quickInput.hidden = false;
-    row.hidden = true;
     editBtn.hidden = true;
+    row.hidden = !partnerHas;
+    row.innerHTML = partnerHas ? moodCellHtml("Партнёр", moodState.partner, false) : "";
   }
 }
 
@@ -99,7 +102,7 @@ async function quickSetMood() {
   try {
     await api("/mood", {
       method: "POST",
-      body: { date: moodDateStr(), emoji, text },
+      body: { emoji, text },  // дату определяет сервер
       adopt: true,
     });
     moodState.mine = { emoji, text };

@@ -623,22 +623,54 @@ async def api_config(request: web.Request) -> web.Response:
     return web.Response(text=body, content_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 
 
+def _local_today(user: dict) -> str:
+    tz_obj = get_zone(user.get("tz") or "") or timezone.utc
+    return datetime.now(timezone.utc).astimezone(tz_obj).strftime("%Y-%m-%d")
+
+
+def _shift_day(date_str: str, delta: int) -> str:
+    return (datetime.strptime(date_str, "%Y-%m-%d") + timedelta(days=delta)).strftime("%Y-%m-%d")
+
+
+_EMPTY_MOOD = {"emoji": "", "text": "", "updated_at": 0}
+MOOD_PARTNER_MAX_AGE = 36 * 3600
+
+
+async def _load_moods(pk: str, my_id: int, partner_id: int, today_local: str) -> dict:
+    """Настроения пары. Своё — строго за локальную дату. Партнёра ищем в окне ±1 день:
+    часовые пояса могут различаться, и его «сегодня» не совпадает с нашим."""
+    rows = await db.get_moods_window(pk, _shift_day(today_local, -1), _shift_day(today_local, 1))
+    mine = dict(_EMPTY_MOOD)
+    partner = dict(_EMPTY_MOOD)
+    now = time.time()
+    for m in rows:  # отсортированы по updated_at DESC
+        if m["user_id"] == my_id:
+            if m["date"] == today_local and not mine["updated_at"]:
+                mine = {k: m[k] for k in ("emoji", "text", "updated_at")}
+        elif m["user_id"] == partner_id:
+            if not partner["updated_at"] and now - m["updated_at"] <= MOOD_PARTNER_MAX_AGE:
+                partner = {k: m[k] for k in ("emoji", "text", "updated_at")}
+    return {"date": today_local, "mine": mine, "partner": partner}
+
+
 async def api_state(request: web.Request) -> web.Response:
     tg_user = authenticate(request)
     user = await db.get_or_create_user(tg_user.id)
     tz = request.headers.get("X-TZ", "").strip()
     if tz and tz != user["tz"] and get_zone(tz):
         await db.set_timezone(tg_user.id, tz)
+        user = {**user, "tz": tz}  # иначе дата ниже считается по старому поясу
 
     has_partner = bool(user["partner_id"])
     pk = db.pair_key(tg_user.id, user["partner_id"]) if has_partner else ""
+    today_local = _local_today(user)
 
     etag_in = request.headers.get("If-None-Match")
 
     # Быстрый путь: клиент прислал ETag → проверяем только rev (1 RTT)
     if has_partner and etag_in:
         rev = await db.get_pair_rev(pk)
-        etag = f'"{rev}"'
+        etag = f'"{rev}-{today_local}"'
         if etag_in == etag:
             return web.Response(status=304, headers={"ETag": etag, "Cache-Control": "no-store"})
     else:
@@ -649,11 +681,6 @@ async def api_state(request: web.Request) -> web.Response:
     if not has_partner:
         user = await db.ensure_invite(user)
         link = invite_link(user["invite_code"])
-
-    # Локальная дата пользователя для moods
-    tz_obj = get_zone(user["tz"]) or timezone.utc
-    local_now = datetime.now(timezone.utc).astimezone(tz_obj)
-    today_local = local_now.strftime("%Y-%m-%d")
 
     async def _safe_stats():
         if not has_partner:
@@ -666,12 +693,12 @@ async def api_state(request: web.Request) -> web.Response:
 
     async def _safe_moods_raw():
         if not has_partner:
-            return []
+            return None
         try:
-            return await db.get_moods(pk, today_local)
+            return await _load_moods(pk, tg_user.id, user["partner_id"], today_local)
         except Exception:
             logging.exception("Не удалось получить настроение")
-            return []
+            return None
 
     async def _safe_sex_ideas():
         try:
@@ -705,15 +732,9 @@ async def api_state(request: web.Request) -> web.Response:
     if rev is None:
         rev = results[6]
 
-    etag = f'"{rev}"'
+    etag = f'"{rev}-{today_local}"'
 
-    # Собираем moods в нужный формат
-    moods = None
-    if has_partner:
-        by_user = {m["user_id"]: m for m in moods_raw}
-        mine = by_user.get(tg_user.id) or {"emoji": "", "text": "", "updated_at": 0}
-        partner = by_user.get(user["partner_id"]) or {"emoji": "", "text": "", "updated_at": 0}
-        moods = {"date": today_local, "mine": mine, "partner": partner}
+    moods = moods_raw if has_partner else None
 
     body = json.dumps(
         {
@@ -1159,21 +1180,10 @@ async def api_get_mood(request: web.Request) -> web.Response:
     user = await db.get_or_create_user(tg_user.id)
     if not user["partner_id"]:
         raise ApiError("Сначала свяжитесь с партнёром", 409)
-    
-    # Берем дату в часовом поясе пользователя, а не UTC
-    tz_obj = get_zone(user["tz"]) or timezone.utc
-    default_date = datetime.now(timezone.utc).astimezone(tz_obj).strftime("%Y-%m-%d")
-    
-    date = request.query.get("date") or default_date
-    if not valid_date(date):
-        raise ApiError("Некорректная дата")
-        
+
     pk = db.pair_key(tg_user.id, user["partner_id"])
-    moods = await db.get_moods(pk, date)
-    by_user = {m["user_id"]: m for m in moods}
-    mine = by_user.get(tg_user.id) or {"emoji": "", "text": "", "updated_at": 0}
-    partner = by_user.get(user["partner_id"]) or {"emoji": "", "text": "", "updated_at": 0}
-    return web.json_response({"date": date, "my_id": tg_user.id, "partner_id": user["partner_id"], "mine": mine, "partner": partner})
+    moods = await _load_moods(pk, tg_user.id, user["partner_id"], _local_today(user))
+    return web.json_response({**moods, "my_id": tg_user.id, "partner_id": user["partner_id"]})
 
 
 async def api_set_mood(request: web.Request) -> web.Response:
@@ -1182,9 +1192,8 @@ async def api_set_mood(request: web.Request) -> web.Response:
     if not user["partner_id"]:
         raise ApiError("Сначала свяжитесь с партнёром", 409)
     body = await read_json(request)
-    date = str(body.get("date") or "").strip()
-    if not valid_date(date):
-        raise ApiError("Некорректная дата")
+    # Дату определяем сами (по поясу пользователя), а не берём от клиента
+    date = _local_today(user)
     emoji = str(body.get("emoji") or "").strip()
     text = str(body.get("text") or "").strip()
     if emoji and len(emoji) > 8:
