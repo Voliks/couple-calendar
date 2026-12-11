@@ -316,10 +316,11 @@ function renderChatMessages(list, forceScroll = false) {
     }
 
     const delBtn = isMine && !m.pending
-      ? `<button type="button" class="msg-del" data-msg-del="${m.id}" aria-label="Удалить сообщение" style="background:none; border:none; color:inherit; font-size:14px; padding:0 4px; opacity:0.7; cursor:pointer;">×</button>`
+      ? `<button type="button" class="msg-del" data-msg-del="${m.id}" aria-label="Удалить сообщение">×</button>`
       : "";
 
-    return `<div style="max-width: 80%; padding: 8px 12px; border-radius: 12px; font-size: 14px; word-break: break-word; position: relative; ${align}${m.pending ? " opacity:.6;" : ""}">
+    // padding-right: 24px добавлен, чтобы текст не наезжал на крестик в правом верхнем углу
+    return `<div style="max-width: 80%; padding: 8px 24px 8px 12px; border-radius: 12px; font-size: 14px; word-break: break-word; position: relative; ${align}${m.pending ? " opacity:.6;" : ""}">
       ${m.text ? `<div>${esc(m.text)}</div>` : ""}
       ${imgHtml}
       ${delBtn}

@@ -455,7 +455,7 @@ input[type="date"], input[type="time"] { min-width: 0; width: 100%; }
   }
 }
 
-/* Кнопка удаления комментария/сообщения */
+/* Кнопка удаления комментария/сообщения (для комментариев событий) */
 .cm {
   position: relative;
 }
@@ -484,9 +484,17 @@ input[type="date"], input[type="time"] { min-width: 0; width: 100%; }
     top: 4px !important;
     right: 4px !important;
     z-index: 2;
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 16px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 50%;
+    opacity: 0.6;
+    cursor: pointer;
 }
-
-/* Чтобы длинный текст не заезжал под крестик */
-div:has(> .msg-del) > div {
-    padding-right: 16px;
+.msg-del:hover {
+    opacity: 1;
+    background: rgba(0,0,0,0.1);
 }
