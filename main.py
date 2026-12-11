@@ -1159,9 +1159,15 @@ async def api_get_mood(request: web.Request) -> web.Response:
     user = await db.get_or_create_user(tg_user.id)
     if not user["partner_id"]:
         raise ApiError("Сначала свяжитесь с партнёром", 409)
-    date = request.query.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    
+    # Берем дату в часовом поясе пользователя, а не UTC
+    tz_obj = get_zone(user["tz"]) or timezone.utc
+    default_date = datetime.now(timezone.utc).astimezone(tz_obj).strftime("%Y-%m-%d")
+    
+    date = request.query.get("date") or default_date
     if not valid_date(date):
         raise ApiError("Некорректная дата")
+        
     pk = db.pair_key(tg_user.id, user["partner_id"])
     moods = await db.get_moods(pk, date)
     by_user = {m["user_id"]: m for m in moods}
@@ -1191,6 +1197,7 @@ async def api_set_mood(request: web.Request) -> web.Response:
     mine_had = any(m["user_id"] == tg_user.id for m in before)
     
     await db.set_mood(pk, tg_user.id, date, emoji, text)
+    await db.bump_pair_rev(pk)  # <--- ДОБАВЛЕНО: сообщаем фронтенду, что данные изменились
 
     if (emoji or text) and not mine_had:
         part = f" {emoji}" if emoji else ""
