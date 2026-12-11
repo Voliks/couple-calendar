@@ -475,3 +475,18 @@ input[type="date"], input[type="time"] { min-width: 0; width: 100%; }
 }
 .cm-del:hover { opacity: 1; background: rgba(0,0,0,.08); }
 .cm-text { padding-right: 20px; }
+
+/* ============================================================
+   Кнопка удаления в чате челленджей (крестик в правом верхнем углу)
+   ============================================================ */
+.msg-del {
+    position: absolute !important;
+    top: 4px !important;
+    right: 4px !important;
+    z-index: 2;
+}
+
+/* Чтобы длинный текст не заезжал под крестик */
+div:has(> .msg-del) > div {
+    padding-right: 16px;
+}
