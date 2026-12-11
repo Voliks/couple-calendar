@@ -1595,6 +1595,12 @@ async def transition_challenge(challenge_id: int, from_statuses: Sequence[str], 
         c = await get_user_challenge(challenge_id)
         if c:
             await bump_pair_rev(pair_key(c["creator_id"], c["target_id"]))
+            
+            # Штраф за отклонение создателем (если челлендж не был просрочен)
+            if new_status == "rejected" and "expired" not in from_statuses:
+                penalty = c["reward"] // 2
+                if penalty > 0:
+                    await _exec("UPDATE users SET balance = CASE WHEN balance >= ? THEN balance - ? ELSE 0 END WHERE telegram_id = ?", (penalty, penalty, c["target_id"]))
     return rs.affected == 1
 
 
@@ -1612,19 +1618,10 @@ async def process_expired_challenges() -> list[dict]:
     rs = await _exec("SELECT id, creator_id, target_id, text, reward FROM user_challenges WHERE status = 'pending' AND deadline > 0 AND deadline < ?", (now,))
     expired = []
     for cid, creator_id, target_id, text, reward in rs.rows:
-        penalty = reward // 2
-        rs_status = await _exec("UPDATE user_challenges SET status = 'rejected' WHERE id = ? AND status = 'pending'", (cid,))
-        if rs_status.affected == 0:
-            continue
-        actual_penalty = 0
-        if penalty > 0:
-            bal_rs = await _exec("SELECT balance FROM users WHERE telegram_id = ?", (target_id,))
-            current_balance = bal_rs.rows[0][0] if bal_rs.rows else 0
-            rs_bal = await _exec("UPDATE users SET balance = CASE WHEN balance >= ? THEN balance - ? ELSE 0 END WHERE telegram_id = ?", (penalty, penalty, target_id))
-            if rs_bal.affected > 0 and current_balance > 0:
-                actual_penalty = min(penalty, current_balance)
-        await bump_pair_rev(pair_key(creator_id, target_id))
-        expired.append({"id": cid, "creator_id": creator_id, "target_id": target_id, "text": text, "reward": reward, "penalty": actual_penalty})
+        # transition_challenge сам спишет штраф и обновит баланс
+        if await transition_challenge(cid, ("pending",), "rejected"):
+            penalty = reward // 2
+            expired.append({"id": cid, "creator_id": creator_id, "target_id": target_id, "text": text, "reward": reward, "penalty": penalty})
     return expired
 
 async def delete_event_comment(comment_id: int, event_id: int, user_id: int,
