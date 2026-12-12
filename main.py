@@ -1261,15 +1261,22 @@ async def api_post_event_comment(request: web.Request) -> web.Response:
         raise ApiError("Некорректный путь к фото", 400)
 
     pk = db.pair_key(event["created_by"], event["target_user"])
-    comment, rev = await db.add_event_comment(event["id"], tg_user.id, text, photo_id, pk)
+    
+    try:
+        comment, rev = await db.add_event_comment(event["id"], tg_user.id, text, photo_id, pk)
+    except Exception as e:
+        logging.exception("Ошибка при сохранении комментария в БД")
+        raise ApiError("Не удалось сохранить комментарий", 500)
 
     partner_id = event["target_user"] if tg_user.id == event["created_by"] else event["created_by"]
     if partner_id != tg_user.id:
         preview = text if text else "📷 Фото"
+        # Берем дату, если она есть, иначе пустую строку (чтобы не падало)
+        event_date = event.get("date", "")
         notify(
             partner_id, 
             f"💬 Новый комментарий к событию «{event['title']}»:\n\n{preview}",
-            reply_markup=event_deeplink_keyboard(event["id"], event["date"]),
+            reply_markup=event_deeplink_keyboard(event["id"], event_date),
         )
     return web.json_response({"status": "ok", "comment": comment, "rev": rev})
 

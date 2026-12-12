@@ -1238,14 +1238,20 @@ async def set_last_viewed_challenges(user_id: int) -> None:
 async def get_event_meta(event_id: int) -> dict | None:
     """Лёгкая проверка доступа: одна строка без вложений (чеклисты, реакции, комментарии)."""
     rs = await _exec(
-        "SELECT created_by, target_user, category, title FROM events WHERE id = ?",
+        "SELECT created_by, target_user, category, title, date FROM events WHERE id = ?",
         (event_id,),
     )
     if not rs.rows:
         return None
     r = rs.rows[0]
-    return {"id": event_id, "created_by": r[0], "target_user": r[1], "category": r[2], "title": r[3]}
-
+    return {
+        "id": event_id, 
+        "created_by": r[0], 
+        "target_user": r[1], 
+        "category": r[2], 
+        "title": r[3],
+        "date": r[4]
+    }
 
 _BUMP_SQL = (
     "INSERT INTO pair_rev (pair_key, rev) VALUES (?, 1) "
