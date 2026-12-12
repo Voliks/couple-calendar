@@ -16,9 +16,6 @@ function checklistHtml(e) {
 function answerHtml(e, expired) {
   if (e.category === "shop" || e.category === "todo" || e.category === "personal") return "";
   if (e.is_creator) return "";
-  // Для секс-событий кнопки ответа живут только в отдельном диалоге/экране —
-  // в карточке их не показываем, чтобы случайный тап при скролле не подтверждал/отклонял событие.
-  if (e.category === "sex") return "";
   if (e.status === "pending") {
     return expired ? "" : `<div class="answer">
       <button class="yes" data-status="accepted">Да</button>
