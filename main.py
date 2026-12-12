@@ -633,22 +633,24 @@ def _shift_day(date_str: str, delta: int) -> str:
 
 
 _EMPTY_MOOD = {"emoji": "", "text": "", "updated_at": 0}
-MOOD_PARTNER_MAX_AGE = 36 * 3600
 
 
 async def _load_moods(pk: str, my_id: int, partner_id: int, today_local: str) -> dict:
-    """Настроения пары. Своё — строго за локальную дату. Партнёра ищем в окне ±1 день:
-    часовые пояса могут различаться, и его «сегодня» не совпадает с нашим."""
+    """Настроения «дня». Каждое сохраняется под локальной датой автора (по его поясу),
+    поэтому и показываем его только пока у автора действует эта дата: своё — за наше
+    сегодня, партнёра — за его сегодня (его пояс может отличаться). С новым днём
+    настроение пропадает."""
+    partner_user = await db.get_user(partner_id)
+    partner_today = _local_today(partner_user) if partner_user else today_local
     rows = await db.get_moods_window(pk, _shift_day(today_local, -1), _shift_day(today_local, 1))
     mine = dict(_EMPTY_MOOD)
     partner = dict(_EMPTY_MOOD)
-    now = time.time()
     for m in rows:  # отсортированы по updated_at DESC
         if m["user_id"] == my_id:
             if m["date"] == today_local and not mine["updated_at"]:
                 mine = {k: m[k] for k in ("emoji", "text", "updated_at")}
         elif m["user_id"] == partner_id:
-            if not partner["updated_at"] and now - m["updated_at"] <= MOOD_PARTNER_MAX_AGE:
+            if m["date"] == partner_today and not partner["updated_at"]:
                 partner = {k: m[k] for k in ("emoji", "text", "updated_at")}
     return {"date": today_local, "mine": mine, "partner": partner}
 
@@ -664,13 +666,18 @@ async def api_state(request: web.Request) -> web.Response:
     has_partner = bool(user["partner_id"])
     pk = db.pair_key(tg_user.id, user["partner_id"]) if has_partner else ""
     today_local = _local_today(user)
+    day_tag = today_local
+    if has_partner:
+        _pu = await db.get_user(user["partner_id"])
+        if _pu:
+            day_tag = f"{today_local}-{_local_today(_pu)}"  # смена дня у любого из пары меняет ETag
 
     etag_in = request.headers.get("If-None-Match")
 
     # Быстрый путь: клиент прислал ETag → проверяем только rev (1 RTT)
     if has_partner and etag_in:
         rev = await db.get_pair_rev(pk)
-        etag = f'"{rev}-{today_local}"'
+        etag = f'"{rev}-{day_tag}"'
         if etag_in == etag:
             return web.Response(status=304, headers={"ETag": etag, "Cache-Control": "no-store"})
     else:
@@ -732,7 +739,7 @@ async def api_state(request: web.Request) -> web.Response:
     if rev is None:
         rev = results[6]
 
-    etag = f'"{rev}-{today_local}"'
+    etag = f'"{rev}-{day_tag}"'
 
     moods = moods_raw if has_partner else None
 
